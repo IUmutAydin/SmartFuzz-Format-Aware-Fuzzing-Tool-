@@ -317,6 +317,69 @@ Tüm testler `python` binary'sini hedef olarak kullanır (her ortamda mevcut old
 
 ---
 
+## smartfuzz/ Dizin Açıklamaları
+
+`smartfuzz/` ana proje dizini içindeki her klasörün rolü:
+
+| Dizin | Amacı | Kim Üretiyor | İçerik |
+|-------|-------|-------------|--------|
+| `fuzzer/` | Fuzzer'ın çekirdek kodu — tüm mantık burada | Geliştirici yazar | 4 Python modülü (mutators, runner, engine, reporter) |
+| `target/` | Demo için kasıtlı güvenlik açıklı C hedefi | Geliştirici yazar, GCC derler | `vuln_parser.c` + `Makefile` → derleyince `vuln_parser.exe` oluşur |
+| `seeds/` | Fuzzer'ın başlangıç noktası — geçerli input dosyaları | Geliştirici hazırlar | 3 dosya: `valid.json`, `minimal.json`, `valid.txt` |
+| `crashes/` | Bulunan her crash'in input verisi buraya kaydedilir | Fuzzer otomatik oluşturur | `crash_0001.bin`, `crash_0002.bin` ... |
+| `tests/` | Otomatik test dosyaları — 38 pytest testi | Geliştirici yazar | 4 test dosyası (mutators, runner, reporter, engine) |
+| `.pytest_cache/` | pytest'in çalışma önbelleği | pytest otomatik oluşturur | (ignor edilir, .gitignore'da yok) |
+
+**Akıştaki rolleri:**
+```
+seeds/        → BAŞLANGIÇ: fuzzer bu dosyaları okuyarak işe başlar
+fuzzer/       → MOTOR: seed'leri bozar, hedefe gönderir, crash tespit eder
+target/       → HEDEF: fuzzer'ın saldırdığı vulnerable program
+crashes/      → SONUÇ: bulunan her crash'in kanıtı burada saklanır
+tests/        → GÜVENCE: kodun doğru çalıştığını doğrular
+```
+
+---
+
+## Proje Genel Akışı
+
+```
+                        ┌─────────────────────────────────────────────┐
+                        │           KULLANICI ÇALIŞTIRIR              │
+                        │  python main.py fuzz --target ... --json    │
+                        └──────────────────┬──────────────────────────┘
+                                           ▼
+┌──────────────┐    ┌──────────────┐    ┌──────────────┐    ┌──────────────┐
+│   seeds/     │    │  fuzzer/     │    │  target/     │    │ crashes/     │
+│              │    │              │    │              │    │              │
+│ valid.json   │───▶│ mutators.py  │───▶│vuln_parser   │───▶│crash_0001.bin│
+│ minimal.json │    │  (boz)       │    │  (hedef)     │    │crash_0002.bin│
+│ valid.txt    │    │              │    │              │    │    ...       │
+└──────────────┘    │ engine.py    │    └──────┬───────┘    └──────────────┘
+      ▲             │  (döngü)     │           │                    │
+      │             │ runner.py    │◀──────────┘                    │
+      │             │  (çalıştır)  │ returncode != 0 = crash         │
+      │             │ reporter.py  │                                 ▼
+      │             │  (raporla)   │                          ┌──────────────┐
+      │             └──────────────┘                          │ report.html  │
+      │                                                       │ (HTML rapor) │
+      │  %30 seed recycling                                   └──────────────┘
+      └──────────────── crashes/ dosyalarından birini tekrar seed olarak kullan
+```
+
+**Adım adım akış:**
+
+1. **Başlangıç:** `seeds/` dizininden geçerli input dosyaları yüklenir
+2. **Seed Seçimi:** Orijinal seed'lerden biri rastgele seçilir (veya %30 olasılıkla daha önceki bir crash'in input'u)
+3. **Mutasyon:** Seçilen seed'e 6 stratejiden biri rastgele uygulanır (bit flip, byte replace, insert, delete, boundary, format-aware JSON)
+4. **Gönderim:** Mutasyona uğramış input `target/vuln_parser.exe`'ye stdin üzerinden gönderilir
+5. **Tespit:** Hedef program exit code 0 dönerse → bir şey yok, devam et. Exit code != 0 ise → **CRASH BULUNDU**
+6. **Kayıt:** Crash'in input verisi `crashes/crash_XXXX.bin` olarak kaydedilir, ciddiyet sınıflandırılır (CRITICAL/MEDIUM/LOW)
+7. **Döngü:** 2-6 arası toplam `--iterations` (varsayılan 5000) kez tekrarlanır
+8. **Rapor:** Döngü bitince tüm crash'leri gösteren HTML raporu `report.html` olarak üretilir
+
+---
+
 ## Temel Tasarım Kararları
 
 1. **Seed Recycling (%30):** Daha önce crash bulan input'lar yeni seed olarak kullanılır → daha fazla varyasyon
