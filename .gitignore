@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+crashes/*.bin
+report.html
+target/vuln_parser.exe
+.opencode/
