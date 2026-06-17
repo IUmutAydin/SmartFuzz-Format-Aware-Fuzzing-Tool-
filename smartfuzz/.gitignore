@@ -1,0 +1,14 @@
+# Fuzzer artifacts (reproducible)
+crashes/
+target/vuln_parser.exe
+target/vuln_parser
+target/nul
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# Generated reports
+report.html

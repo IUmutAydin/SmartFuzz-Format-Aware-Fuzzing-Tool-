@@ -54,11 +54,17 @@ class TestTargetRunner:
         runner.run(b"pass\n", crash_dir=str(tmp_path))
         assert runner.total_runs == 2
 
-    def test_timeout_returns_none(self, tmp_path):
+    def test_timeout_is_hang_crash(self, tmp_path):
+        # A hang (timeout) is a Denial-of-Service fault and must be recorded
+        # as a crash, not silently dropped (consistent with AFL/libFuzzer).
         runner = TargetRunner("python", timeout=0.5)
         input_data = b"import time; time.sleep(10)\n"
         result = runner.run(input_data, crash_dir=str(tmp_path))
-        assert result is None
+        assert result is not None
+        assert result.returncode == -1
+        assert result.signal_name == "HANG"
+        assert result.severity == "MEDIUM"
+        assert len(runner.crashes) == 1
 
     def test_crash_file_saved(self, tmp_path):
         runner = TargetRunner("python", timeout=5.0)
